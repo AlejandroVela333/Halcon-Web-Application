@@ -14,6 +14,8 @@ class DashboardController extends Controller
 
     public function index()
     {
+        $this->authorize('view-dashboard');
+
         return view('dashboard', [
             'activeUsers' => User::where('is_active', true)->count(),
             'openOrders' => Order::where('status', '!=', Order::STATUS_DELIVERED)->count(),

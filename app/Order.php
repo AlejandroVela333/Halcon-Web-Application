@@ -47,4 +47,15 @@ class Order extends Model
     {
         return $this->hasMany(EvidencePhoto::class);
     }
+
+    public function nextStatus()
+    {
+        $transitions = [
+            self::STATUS_ORDERED => self::STATUS_IN_PROCESS,
+            self::STATUS_IN_PROCESS => self::STATUS_IN_ROUTE,
+            self::STATUS_IN_ROUTE => self::STATUS_DELIVERED,
+        ];
+
+        return $transitions[$this->status] ?? null;
+    }
 }

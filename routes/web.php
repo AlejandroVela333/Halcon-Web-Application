@@ -13,6 +13,8 @@ Route::middleware('auth')->group(function () {
 
     Route::resource('users', 'UserController')->except(['show', 'destroy']);
     Route::resource('orders', 'OrderController');
+    Route::patch('/orders/{order}/status', 'OrderController@updateStatus')->name('orders.status');
+    Route::post('/orders/{order}/evidence', 'OrderController@storeEvidence')->name('orders.evidence');
 
     Route::get('/archived-orders', 'ArchivedOrderController@index')->name('archived-orders.index');
     Route::get('/archived-orders/{id}', 'ArchivedOrderController@show')->name('archived-orders.show');
