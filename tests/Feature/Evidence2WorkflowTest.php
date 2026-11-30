@@ -20,26 +20,26 @@ class Evidence2WorkflowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('public');
         $this->seed();
     }
 
     public function test_public_home_works()
     {
-        $this->get('/')->assertOk()->assertSee('Invoice number');
+        $this->get('/')->assertOk()->assertSee('Customer Number')->assertSee('Invoice Number');
     }
 
     public function test_valid_invoice_search_returns_in_process_information()
     {
-        $this->get(route('orders.track', ['invoice_number' => 'HAL-1002']))
+        $this->get(route('orders.track', ['customer_number' => 'CUST-001', 'invoice_number' => 'HAL-1002']))
             ->assertOk()
             ->assertSee('In Process')
-            ->assertSee('Current process')
-            ->assertSee('Process date');
+            ->assertSee('Status Updated');
     }
 
     public function test_delivered_invoice_search_shows_delivery_evidence()
     {
-        $this->get(route('orders.track', ['invoice_number' => 'HAL-1004']))
+        $this->get(route('orders.track', ['customer_number' => 'CUST-002', 'invoice_number' => 'HAL-1004']))
             ->assertOk()
             ->assertSee('Delivered')
             ->assertSee('Delivery evidence')
@@ -48,9 +48,9 @@ class Evidence2WorkflowTest extends TestCase
 
     public function test_unknown_invoice_search_returns_a_validation_message()
     {
-        $this->get(route('orders.track', ['invoice_number' => 'DOES-NOT-EXIST']))
+        $this->get(route('orders.track', ['customer_number' => 'CUST-001', 'invoice_number' => 'DOES-NOT-EXIST']))
             ->assertRedirect(route('home'))
-            ->assertSessionHasErrors('invoice_number');
+            ->assertSessionHasErrors('search');
     }
 
     public function test_guest_cannot_access_dashboard()
@@ -160,25 +160,25 @@ class Evidence2WorkflowTest extends TestCase
     public function test_authenticated_user_can_change_order_status()
     {
         $order = Order::where('invoice_number', 'HAL-1001')->firstOrFail();
-        $payload = $this->existingOrderPayload($order);
-        $payload['status'] = Order::STATUS_IN_PROCESS;
-
-        $this->actingAs($this->administrator())->put(route('orders.update', $order), $payload);
+        $this->actingAs($this->administrator())->patch(route('orders.status', $order), [
+            'status' => Order::STATUS_IN_PROCESS,
+        ]);
 
         $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => Order::STATUS_IN_PROCESS]);
     }
 
     public function test_authenticated_user_can_upload_valid_evidence()
     {
-        Storage::fake('public');
-        $order = Order::where('invoice_number', 'HAL-1001')->firstOrFail();
-        $payload = $this->existingOrderPayload($order);
-        $payload['status'] = Order::STATUS_IN_ROUTE;
-        $payload['evidence_photo'] = UploadedFile::fake()->image('loaded-unit.jpg', 800, 600);
+        $order = Order::where('invoice_number', 'HAL-1003')->firstOrFail();
 
-        $this->actingAs($this->administrator())->put(route('orders.update', $order), $payload);
+        $this->actingAs(User::where('email', 'route@halcon.test')->firstOrFail())
+            ->post(route('orders.evidence', $order), [
+                'evidence_photo' => UploadedFile::fake()->image('loaded-unit.jpg', 800, 600),
+            ]);
 
-        $evidence = EvidencePhoto::where('order_id', $order->id)->firstOrFail();
+        $evidence = EvidencePhoto::where('order_id', $order->id)
+            ->orderByDesc('id')
+            ->firstOrFail();
         $this->assertSame(EvidencePhoto::TYPE_LOADED, $evidence->type);
         Storage::disk('public')->assertExists($evidence->file_path);
     }
@@ -191,7 +191,7 @@ class Evidence2WorkflowTest extends TestCase
             ->get(route('orders.show', $order))
             ->assertOk()
             ->assertSee($order->invoice_number)
-            ->assertSee('Photographic evidence');
+            ->assertSee('Evidence Photos');
     }
 
     public function test_authenticated_user_can_archive_an_order()
@@ -212,7 +212,7 @@ class Evidence2WorkflowTest extends TestCase
 
         $this->actingAs($this->administrator())
             ->get(route('orders.index'))
-            ->assertDontSee('HAL-1001');
+            ->assertDontSeeText('HAL-1001');
     }
 
     public function test_archived_order_appears_in_archive()
