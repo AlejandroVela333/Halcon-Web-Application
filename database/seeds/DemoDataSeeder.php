@@ -16,6 +16,8 @@ class DemoDataSeeder extends Seeder
     {
         $administratorRole = Role::where('name', 'Administrator')->firstOrFail();
         $salesRole = Role::where('name', 'Sales')->firstOrFail();
+        $purchasingRole = Role::where('name', 'Purchasing')->firstOrFail();
+        $warehouseRole = Role::where('name', 'Warehouse')->firstOrFail();
         $routeRole = Role::where('name', 'Route')->firstOrFail();
 
         User::updateOrCreate(
@@ -26,7 +28,19 @@ class DemoDataSeeder extends Seeder
             ['email' => 'sales@halcon.test'],
             ['role_id' => $salesRole->id, 'name' => 'Halcon Sales', 'password' => Hash::make('password'), 'is_active' => true]
         );
+        User::updateOrCreate(
+            ['email' => 'purchasing@halcon.test'],
+            ['role_id' => $purchasingRole->id, 'name' => 'Halcon Purchasing', 'password' => Hash::make('password'), 'is_active' => true]
+        );
+        User::updateOrCreate(
+            ['email' => 'warehouse@halcon.test'],
+            ['role_id' => $warehouseRole->id, 'name' => 'Halcon Warehouse', 'password' => Hash::make('password'), 'is_active' => true]
+        );
         $route = User::updateOrCreate(
+            ['email' => 'route@halcon.test'],
+            ['role_id' => $routeRole->id, 'name' => 'Halcon Route', 'password' => Hash::make('password'), 'is_active' => true]
+        );
+        User::updateOrCreate(
             ['email' => 'route.inactive@halcon.test'],
             ['role_id' => $routeRole->id, 'name' => 'Inactive Route User', 'password' => Hash::make('password'), 'is_active' => false]
         );
@@ -59,7 +73,7 @@ class DemoDataSeeder extends Seeder
                     'created_by' => $sales->id,
                     'order_date' => $data['order_date'],
                     'delivery_address' => '100 Demonstration Avenue',
-                    'notes' => 'Reproducible Evidence 2 test order.',
+                    'notes' => 'Reproducible Evidence 3 demonstration order.',
                     'status' => $data['status'],
                     'deleted_at' => null,
                 ]

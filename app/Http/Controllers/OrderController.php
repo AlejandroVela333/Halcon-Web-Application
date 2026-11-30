@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 class OrderController extends Controller
 {
@@ -19,26 +19,56 @@ class OrderController extends Controller
         $this->middleware('auth');
     }
 
-    public function index()
+    public function index(Request $request)
     {
+        $this->authorize('view-orders');
+
+        $filters = $request->validate([
+            'invoice_number' => 'nullable|string|max:30',
+            'customer_number' => 'nullable|string|max:30',
+            'date' => 'nullable|date',
+            'status' => ['nullable', Rule::in(Order::STATUSES)],
+        ]);
+
         $orders = Order::with('customer')
+            ->when($filters['invoice_number'] ?? null, function ($query, $invoiceNumber) {
+                $query->where('invoice_number', 'like', '%'.$invoiceNumber.'%');
+            })
+            ->when($filters['customer_number'] ?? null, function ($query, $customerNumber) {
+                $query->whereHas('customer', function ($customerQuery) use ($customerNumber) {
+                    $customerQuery->where('customer_number', 'like', '%'.$customerNumber.'%');
+                });
+            })
+            ->when($filters['date'] ?? null, function ($query, $date) {
+                $query->whereDate('order_date', $date);
+            })
+            ->when($filters['status'] ?? null, function ($query, $status) {
+                $query->where('status', $status);
+            })
             ->orderByDesc('order_date')
             ->orderByDesc('id')
             ->get();
 
-        return view('orders.index', compact('orders'));
+        return view('orders.index', [
+            'orders' => $orders,
+            'filters' => $filters,
+            'statuses' => Order::STATUSES,
+        ]);
     }
 
     public function create()
     {
+        $this->authorize('create-orders');
+
         return view('orders.create', $this->formData());
     }
 
     public function store(Request $request)
     {
+        $this->authorize('create-orders');
         $validated = $this->validatedOrder($request);
 
-        $order = DB::transaction(function () use ($request, $validated) {
+        $order = DB::transaction(function () use ($validated) {
             $order = Order::create([
                 'invoice_number' => $validated['invoice_number'],
                 'customer_id' => $validated['customer_id'],
@@ -46,15 +76,13 @@ class OrderController extends Controller
                 'order_date' => $validated['order_date'],
                 'delivery_address' => $validated['delivery_address'],
                 'notes' => $validated['notes'] ?? null,
-                'status' => $validated['status'],
+                'status' => Order::STATUS_ORDERED,
             ]);
 
             $order->details()->create([
                 'material_id' => $validated['material_id'],
                 'quantity' => $validated['quantity'],
             ]);
-
-            $this->storeEvidence($request, $order);
 
             return $order;
         });
@@ -64,6 +92,7 @@ class OrderController extends Controller
 
     public function show(Order $order)
     {
+        $this->authorize('view-orders');
         $order->load(['customer', 'creator.role', 'details.material', 'evidencePhotos.uploader']);
 
         return view('orders.show', compact('order'));
@@ -71,6 +100,7 @@ class OrderController extends Controller
 
     public function edit(Order $order)
     {
+        $this->authorize('edit-orders');
         $order->load('details');
 
         return view('orders.edit', array_merge($this->formData(), compact('order')));
@@ -78,16 +108,16 @@ class OrderController extends Controller
 
     public function update(Request $request, Order $order)
     {
+        $this->authorize('edit-orders');
         $validated = $this->validatedOrder($request, $order);
 
-        DB::transaction(function () use ($request, $validated, $order) {
+        DB::transaction(function () use ($validated, $order) {
             $order->update([
                 'invoice_number' => $validated['invoice_number'],
                 'customer_id' => $validated['customer_id'],
                 'order_date' => $validated['order_date'],
                 'delivery_address' => $validated['delivery_address'],
                 'notes' => $validated['notes'] ?? null,
-                'status' => $validated['status'],
             ]);
 
             $order->details()->delete();
@@ -96,7 +126,6 @@ class OrderController extends Controller
                 'quantity' => $validated['quantity'],
             ]);
 
-            $this->storeEvidence($request, $order);
         });
 
         return redirect()->route('orders.show', $order)->with('success', 'Order updated successfully.');
@@ -104,6 +133,7 @@ class OrderController extends Controller
 
     public function destroy(Order $order)
     {
+        $this->authorize('archive-orders');
         $order->delete();
 
         return redirect()->route('orders.index')->with('success', 'Order archived successfully.');
@@ -114,8 +144,60 @@ class OrderController extends Controller
         return [
             'customers' => Customer::orderBy('name')->get(),
             'materials' => Material::orderBy('name')->get(),
-            'statuses' => Order::STATUSES,
         ];
+    }
+
+    public function updateStatus(Request $request, Order $order)
+    {
+        $this->authorize('update-order-status', $order);
+
+        $rules = [
+            'status' => ['required', Rule::in(Order::STATUSES)],
+            'evidence_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+        ];
+
+        if (auth()->user()->hasRole('Route') && $order->nextStatus() === Order::STATUS_DELIVERED) {
+            $rules['evidence_photo'] = 'required|image|mimes:jpg,jpeg,png,webp|max:5120';
+        }
+
+        $validated = $request->validate($rules);
+
+        if ($validated['status'] !== $order->nextStatus()) {
+            throw ValidationException::withMessages([
+                'status' => 'The order can only move to the next status in the process.',
+            ]);
+        }
+
+        if ($request->hasFile('evidence_photo')) {
+            $this->authorize('upload-evidence', $order);
+        }
+
+        DB::transaction(function () use ($request, $order, $validated) {
+            $order->update(['status' => $validated['status']]);
+
+            if ($request->hasFile('evidence_photo')) {
+                $this->saveEvidence($request, $order, EvidencePhoto::TYPE_DELIVERY);
+            }
+        });
+
+        return redirect()->route('orders.show', $order)->with('success', 'Order status updated successfully.');
+    }
+
+    public function storeEvidence(Request $request, Order $order)
+    {
+        $this->authorize('upload-evidence', $order);
+
+        $request->validate([
+            'evidence_photo' => 'required|image|mimes:jpg,jpeg,png,webp|max:5120',
+        ]);
+
+        $type = $order->status === Order::STATUS_DELIVERED
+            ? EvidencePhoto::TYPE_DELIVERY
+            : EvidencePhoto::TYPE_LOADED;
+
+        $this->saveEvidence($request, $order, $type);
+
+        return redirect()->route('orders.show', $order)->with('success', 'Photographic evidence uploaded successfully.');
     }
 
     private function validatedOrder(Request $request, Order $order = null)
@@ -125,41 +207,20 @@ class OrderController extends Controller
             $invoiceRule->ignore($order->id);
         }
 
-        $validator = Validator::make($request->all(), [
+        return $request->validate([
             'invoice_number' => ['required', 'string', 'max:30', $invoiceRule],
             'customer_id' => 'required|exists:customers,id',
             'order_date' => 'required|date',
             'delivery_address' => 'required|string|max:255',
             'notes' => 'nullable|string',
-            'status' => ['required', Rule::in(Order::STATUSES)],
             'material_id' => 'required|exists:materials,id',
             'quantity' => 'required|integer|min:1',
-            'evidence_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
         ]);
-
-        $validator->after(function ($validator) use ($request) {
-            if ($request->hasFile('evidence_photo') &&
-                !in_array($request->input('status'), [Order::STATUS_IN_ROUTE, Order::STATUS_DELIVERED], true)) {
-                $validator->errors()->add(
-                    'evidence_photo',
-                    'Photographic evidence is only allowed for In Route or Delivered orders.'
-                );
-            }
-        });
-
-        return $validator->validate();
     }
 
-    private function storeEvidence(Request $request, Order $order)
+    private function saveEvidence(Request $request, Order $order, $type)
     {
-        if (!$request->hasFile('evidence_photo')) {
-            return;
-        }
-
         $path = $request->file('evidence_photo')->store('order-evidence', 'public');
-        $type = $order->status === Order::STATUS_DELIVERED
-            ? EvidencePhoto::TYPE_DELIVERY
-            : EvidencePhoto::TYPE_LOADED;
 
         $order->evidencePhotos()->create([
             'uploaded_by' => Auth::id(),

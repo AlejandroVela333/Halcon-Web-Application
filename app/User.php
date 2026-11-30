@@ -52,4 +52,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(EvidencePhoto::class, 'uploaded_by');
     }
+
+    public function hasRole($role)
+    {
+        return $this->role && $this->role->name === $role;
+    }
+
+    public function hasAnyRole(array $roles)
+    {
+        return $this->role && in_array($this->role->name, $roles, true);
+    }
 }

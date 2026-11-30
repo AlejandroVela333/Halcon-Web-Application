@@ -164,3 +164,54 @@ Evidence 2 implements the application logic on the same project and repository c
 
 The complete technical record and real application screenshots are available in [docs/EVIDENCIA_2.md](docs/EVIDENCIA_2.md).
 
+## Evidence 3
+
+Evidence 3 completes the existing Laravel 7 application using Blade and Bootstrap only. It preserves Evidence 1 and Evidence 2 and adds the final rubric functionality.
+
+### Welcome View
+
+- Professional public order-tracking design.
+- Required Customer Number and Invoice Number fields.
+- The two values must identify the same active order.
+- Public order details, status date, materials, and quantities.
+- Delivery photograph rendered only for Delivered orders.
+
+### Dashboard
+
+- **Users:** Administrator-only list, create, edit, activate/inactivate, and role assignment.
+- **Orders:** role-aware list, create, view, edit, sequential status workflow, archive, and filters by Invoice Number, Customer Number, Date, and Status.
+- **Archived Orders:** Administrator-only list, detail, and SoftDelete restoration.
+
+### Security
+
+- Laravel Gates enforce permissions in controllers and Blade navigation.
+- Administrator manages Users, Orders, and Archived Orders.
+- Sales creates and consults orders.
+- Purchasing consults orders.
+- Warehouse moves `Ordered -> In Process -> In Route`.
+- Route alone uploads photographs and completes `In Route -> Delivered`.
+- Unauthorized manual requests receive the custom Blade 403 page.
+- Inactive users cannot log in and public registration remains disabled.
+
+### User Experience
+
+- Role-aware navbar and Dashboard cards.
+- Bootstrap alerts after create, modify, archive, and restore actions.
+- Clear Back, Save, Cancel, Edit, Archive, and Restore actions.
+- Status badges, empty states, responsive forms, and responsive table containers.
+- Consistent Halcon styling across Welcome, Login, Dashboard, Users, Orders, Archive, and 403 views.
+
+### Demo Accounts
+
+The demo password for every active account is `password`.
+
+| Role | Email |
+| --- | --- |
+| Administrator | `admin@halcon.test` |
+| Sales | `sales@halcon.test` |
+| Purchasing | `purchasing@halcon.test` |
+| Warehouse | `warehouse@halcon.test` |
+| Route | `route@halcon.test` |
+
+The complete rubric record, test result, checklist, and real screenshots are available in [docs/EVIDENCIA_3.md](docs/EVIDENCIA_3.md).
+
